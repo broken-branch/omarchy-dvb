@@ -132,6 +132,7 @@ test("each failure state logs once", () => {
 function widget() {
   const w = {
     state: status.initialState(),
+    sequence: 0,
     logged: [],
     opened: false,
     apply(result) {
@@ -140,10 +141,10 @@ function widget() {
       if (result.close) w.opened = false
       return result
     },
-    count(n) { return w.apply(status.barDone(w.state, 0, JSON.stringify({ needs_you: n }), "")) },
-    failCount(code = 1, err = "engine unreachable") { return w.apply(status.barDone(w.state, code, "", err)) },
-    refresh(items, n = items.length) { return w.apply(status.listDone(w.state, 0, JSON.stringify({ needs_you: n, needs_you_items: items }), "")) },
-    fail(code = 1, err = "engine unreachable") { return w.apply(status.listDone(w.state, code, "", err)) },
+    count(n) { return w.apply(status.barDone(w.state, 0, JSON.stringify({ needs_you: n }), "", ++w.sequence)) },
+    failCount(code = 1, err = "engine unreachable") { return w.apply(status.barDone(w.state, code, "", err, ++w.sequence)) },
+    refresh(items, n = items.length) { return w.apply(status.listDone(w.state, 0, JSON.stringify({ needs_you: n, needs_you_items: items }), "", ++w.sequence)) },
+    fail(code = 1, err = "engine unreachable") { return w.apply(status.listDone(w.state, code, "", err, ++w.sequence)) },
     check(out, code = 0, err = "") { return w.apply(status.updateDone(w.state, code, out, err)) },
     get visible() { return status.visible(w.state) }
   }
@@ -263,7 +264,7 @@ test("a list read with a count of 0 keeps the panel open while an update is offe
 test("a list read without a needs_you count is not a status", () => {
   const w = widget()
   w.count(1)
-  w.apply(status.listDone(w.state, 0, JSON.stringify({ needs_you_items: [question] }), ""))
+  w.apply(status.listDone(w.state, 0, JSON.stringify({ needs_you_items: [question] }), "", ++w.sequence))
   assert.equal(w.visible, false)
   assert.deepEqual(w.logged, ["dvb status failed: unexpected output"])
 })
@@ -554,4 +555,41 @@ test("Enter never starts an update without the cursor on Update dvb, nor once th
   assert.equal(status.activateArgv([], { update: true }, false, false), null)
   assert.equal(status.cursorIndex([], { update: true }, false), -1)
   assert.equal(status.cursorIndex([task1], { cockpit: true }, false), 1)
+})
+
+for (const reply of [
+  [0, JSON.stringify({ needs_you: 1, needs_you_items: [] }), ""],
+  [127, "", "missing executable"],
+  [status.TIMED_OUT, "", ""]
+]) {
+  test(`an older list completion (${reply[0]}) cannot replace a newer zero count`, () => {
+    const w = widget()
+    w.count(1)
+    w.refresh([question])
+    w.opened = true
+    const pendingList = ++w.sequence
+    w.count(0)
+    const cleared = w.state
+    const result = w.apply(status.listDone(w.state, ...reply, pendingList))
+    assert.equal(w.state, cleared)
+    assert.equal(w.state.needsYou, 0)
+    assert.equal(w.visible, false)
+    assert.equal(w.opened, false)
+    assert.deepEqual(w.state.items, [])
+    assert.deepEqual(w.logged, [])
+    assert.equal(result.missing, undefined)
+  })
+}
+
+test("a newer list supplies its count and an older bar completion cannot replace it", () => {
+  const w = widget()
+  w.count(0)
+  const pendingBar = ++w.sequence
+  w.refresh([question], 2)
+  const fresh = w.state
+  w.apply(status.barDone(w.state, 0, '{"needs_you":0}', "", pendingBar))
+  assert.equal(w.state, fresh)
+  assert.equal(w.state.needsYou, 2)
+  assert.equal(w.visible, true)
+  assert.equal(w.state.items.length, 1)
 })

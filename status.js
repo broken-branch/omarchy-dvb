@@ -172,10 +172,11 @@ function shouldLog(lastLogged, state) {
 //                the icon shows and the panel offers Update dvb
 //   updateLogged the update check's failure state last logged, "" after a
 //                good check
+//   statusSequence the newest completed count/list request's sequence number
 function initialState() {
   return {
     needsYou: 0, items: [], listRead: false, lastLogged: "", notInstalled: false,
-    updateTo: "", updateLogged: ""
+    updateTo: "", updateLogged: "", statusSequence: 0
   }
 }
 
@@ -231,7 +232,9 @@ function nothingWaits(state) {
 // `dvb status --bar` finished. `readList` asks for the list when something
 // waits; `close` closes an open panel when nothing does and no update is
 // offered.
-function barDone(state, exitCode, out, err) {
+function barDone(state, exitCode, out, err, sequence) {
+  if (sequence < state.statusSequence) return { state: state, log: [], close: false, stale: true }
+  state = update(state, { statusSequence: sequence })
   var n = exitCode === 0 ? parseBar(out) : null
   if (n === null) return update(statusFailed(state, exitCode, err), { readList: false })
   if (n === 0) return update(nothingWaits(state), { readList: false })
@@ -240,7 +243,9 @@ function barDone(state, exitCode, out, err) {
 
 // `dvb status --json` finished. Its needs_you is the count, as the list also
 // holds parked plans and paused projects.
-function listDone(state, exitCode, out, err) {
+function listDone(state, exitCode, out, err, sequence) {
+  if (sequence < state.statusSequence) return { state: state, log: [], close: false, stale: true }
+  state = update(state, { statusSequence: sequence })
   var list = exitCode === 0 ? parseList(out) : null
   var n = list === null ? null : parseBar(out)
   if (n === null) return statusFailed(state, exitCode, err)

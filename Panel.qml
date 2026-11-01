@@ -35,6 +35,10 @@ Panel {
   property bool notInstalled: false
   property string updateTo: ""
   property string updateLogged: ""
+  property int requestSequence: 0
+  property int statusSequence: 0
+  property int updateSequence: 0
+  property bool updateAgain: false
   readonly property bool updateOffered: updateTo !== ""
 
   property var cursor: null
@@ -44,7 +48,8 @@ Panel {
   function state() {
     return {
       needsYou: needsYou, items: items, listRead: listRead, lastLogged: lastLogged,
-      notInstalled: notInstalled, updateTo: updateTo, updateLogged: updateLogged
+      notInstalled: notInstalled, updateTo: updateTo, updateLogged: updateLogged,
+      statusSequence: statusSequence
     }
   }
 
@@ -52,7 +57,11 @@ Panel {
   // closes an open panel when it asks to.
   function apply(result) {
     var s = result.state
-    if (result.missing) dvbPath = ""
+    if (result.missing) {
+      ++updateSequence
+      updateAgain = false
+      dvbPath = ""
+    }
     if (items !== s.items) items = s.items
     listRead = s.listRead
     lastLogged = s.lastLogged
@@ -60,18 +69,22 @@ Panel {
     notInstalled = s.notInstalled
     updateTo = s.updateTo
     updateLogged = s.updateLogged
+    statusSequence = s.statusSequence
     for (var i = 0; i < result.log.length; i++) console.warn("dvb", result.log[i])
     if (result.close && opened) close()
   }
 
   function refreshNow() {
     if (dvbPath === "") locate.find()
-    else barRead.run(dvbPath, ["status", "--bar"])
+    // A fast count must not continually supersede a slower list or its error.
+    else if (listCommand.pending) listAgain = true
+    else if (barRead.run(dvbPath, ["status", "--bar"])) barRead.sequence = ++requestSequence
   }
 
   function readList() {
     if (dvbPath === "") return
-    if (!listCommand.run(dvbPath, ["status", "--json"])) listAgain = true
+    if (!barRead.pending && listCommand.run(dvbPath, ["status", "--json"])) listCommand.sequence = ++requestSequence
+    else listAgain = true
   }
 
   function openItem(item) {
@@ -93,12 +106,16 @@ Panel {
   // finished update; the next check offers it again if dvb is still behind.
   function updateDvb() {
     root.close()
+    ++updateSequence
+    updateAgain = false
     updateTo = ""
     Commons.Util.execArgv(Status.updateArgv())
   }
 
   function checkUpdate() {
-    updateCheck.run(dvbPath, ["update", "--check"])
+    if (dvbPath === "") return
+    if (updateCheck.run(dvbPath, ["update", "--check"])) updateCheck.sequence = ++updateSequence
+    else updateAgain = true
   }
 
   function selectCursor(index) {
@@ -181,19 +198,24 @@ Panel {
 
   DvbCommand {
     id: barRead
+    property int sequence: 0
     onDone: function(exitCode, out, err) {
-      var result = Status.barDone(root.state(), exitCode, out, err)
+      var result = Status.barDone(root.state(), exitCode, out, err, sequence)
       root.apply(result)
-      if (result.readList) root.readList()
+      if (result.readList || root.listAgain) {
+        root.listAgain = false
+        root.readList()
+      }
     }
   }
 
   DvbCommand {
     id: listCommand
+    property int sequence: 0
     onDone: function(exitCode, out, err) {
-      var result = Status.listDone(root.state(), exitCode, out, err)
+      var result = Status.listDone(root.state(), exitCode, out, err, sequence)
       root.apply(result)
-      if (result.state.listRead) root.updatedAt = Qt.formatTime(new Date(), "hh:mm")
+      if (!result.stale && result.state.listRead) root.updatedAt = Qt.formatTime(new Date(), "hh:mm")
       if (root.listAgain) {
         root.listAgain = false
         root.readList()
@@ -203,8 +225,14 @@ Panel {
 
   DvbCommand {
     id: updateCheck
+    property int sequence: 0
     onDone: function(exitCode, out, err) {
-      root.apply(Status.updateDone(root.state(), exitCode, out, err))
+      // Removal or starting an update invalidates an already running check.
+      if (sequence === root.updateSequence) root.apply(Status.updateDone(root.state(), exitCode, out, err))
+      if (root.updateAgain) {
+        root.updateAgain = false
+        root.checkUpdate()
+      }
     }
   }
 
