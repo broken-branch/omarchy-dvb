@@ -83,13 +83,14 @@ function parseList(output) {
 }
 
 // `dvb update --check`: the newer version, "" when the installed one is the
-// newest, or null when the output is neither of the check's two lines.
+// newest or managed by a package, or null for an unexpected answer.
 var NEWEST = /^dvb \S+ is the newest release$/
 var AVAILABLE = /^dvb \S+ is installed; (\S+) is available\. Install it with: dvb update$/
+var PACKAGED = "dvb came from your package manager; update it with `yay -Syu dvb-bin`."
 
 function parseUpdate(output) {
   var line = String(output || "").trim()
-  if (NEWEST.test(line)) return ""
+  if (NEWEST.test(line) || line === PACKAGED) return ""
   var available = AVAILABLE.exec(line)
   return available ? available[1] : null
 }

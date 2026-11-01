@@ -349,6 +349,18 @@ test("selection distinguishes task and question ids; fresh Enter opens the first
 const newest = "dvb 0.1.78 is the newest release\n"
 const available = "dvb 0.1.78 is installed; 0.1.79 is available. Install it with: dvb update\n"
 
+test("a packaged check clears an offered update without logging a failure", () => {
+  const w = widget()
+  w.count(0)
+  w.check(available)
+  w.opened = true
+  w.check("dvb came from your package manager; update it with `yay -Syu dvb-bin`.\n")
+  assert.equal(w.state.updateTo, "")
+  assert.equal(w.visible, false)
+  assert.equal(w.opened, false)
+  assert.deepEqual(w.logged, [])
+})
+
 test("update check: the newest release, a newer one, or neither of the two lines", () => {
   assert.equal(status.parseUpdate(newest), "")
   assert.equal(status.parseUpdate(available), "0.1.79")
