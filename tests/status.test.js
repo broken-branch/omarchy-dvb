@@ -48,6 +48,22 @@ test("list: labels, urgency and routes", () => {
   assert.deepEqual(status.appArgv(question), ["dvb", "app", "--route", "/decision/q-1"])
 })
 
+test("list: a paused project and a parked plan open their project's page", () => {
+  const out = JSON.stringify({
+    needs_you: 0,
+    needs_you_items: [
+      { kind: "plan", id: "g-1", project: "p1", project_name: "dvb", title: "Ship the widget", command: "dvb resume g-1" },
+      { kind: "project", id: "p2", project: "p2", project_name: "notes", title: "notes", command: "dvb resume notes" }
+    ]
+  })
+  const [plan, project] = status.parseList(out)
+  assert.deepEqual(status.appArgv(plan), ["dvb", "app", "--route", "/project/p1"])
+  assert.deepEqual(status.appArgv(project), ["dvb", "app", "--route", "/project/p2"])
+  assert.deepEqual(status.appArgv({ ...plan, project: "../setup" }), ["dvb", "app"])
+  assert.deepEqual(status.appArgv({ ...plan, project: "" }), ["dvb", "app"])
+  assert.deepEqual(status.appArgv({ ...project, id: "a?b=1" }), ["dvb", "app"])
+})
+
 test("list: no route for an unknown kind or an id that is not a plain path", () => {
   assert.deepEqual(status.appArgv({ kind: "goal", id: "g-1" }), ["dvb", "app"])
   assert.deepEqual(status.appArgv({ kind: "task", id: "../setup" }), ["dvb", "app"])
@@ -126,7 +142,7 @@ function widget() {
     },
     count(n) { return w.apply(status.barDone(w.state, 0, JSON.stringify({ needs_you: n }), "")) },
     failCount(code = 1, err = "engine unreachable") { return w.apply(status.barDone(w.state, code, "", err)) },
-    refresh(items) { return w.apply(status.listDone(w.state, 0, JSON.stringify({ needs_you_items: items }), "")) },
+    refresh(items, n = items.length) { return w.apply(status.listDone(w.state, 0, JSON.stringify({ needs_you: n, needs_you_items: items }), "")) },
     fail(code = 1, err = "engine unreachable") { return w.apply(status.listDone(w.state, code, "", err)) },
     check(out, code = 0, err = "") { return w.apply(status.updateDone(w.state, code, out, err)) },
     get visible() { return status.visible(w.state) }
@@ -203,6 +219,53 @@ test("a count of 0 closes the panel; a count above 0 asks for the list", () => {
   assert.equal(w.count(0).readList, false)
   assert.equal(w.opened, false)
   assert.equal(w.visible, false)
+})
+
+test("a list read with a count of 0 clears the rows and closes the panel without waiting for the next count", () => {
+  const w = widget()
+  w.count(1)
+  w.refresh([question])
+  w.opened = true
+  const result = w.refresh([], 0)
+  assert.equal(result.close, true)
+  assert.equal(w.opened, false)
+  assert.deepEqual(w.state.items, [])
+  assert.equal(w.state.needsYou, 0)
+  assert.equal(w.visible, false)
+})
+
+test("a list read takes the count from needs_you, not from the rows", () => {
+  const w = widget()
+  w.count(1)
+  const plan = { kind: "plan", id: "g1", project: "p1", title: "Parked plan" }
+  w.refresh([plan, question], 1)
+  assert.equal(w.state.needsYou, 1)
+  assert.equal(w.visible, true)
+  w.opened = true
+  w.refresh([plan], 0)
+  assert.deepEqual(w.state.items, [])
+  assert.equal(w.opened, false)
+  assert.equal(w.visible, false)
+})
+
+test("a list read with a count of 0 keeps the panel open while an update is offered", () => {
+  const w = widget()
+  w.count(1)
+  w.refresh([question])
+  w.check(available)
+  w.opened = true
+  assert.equal(w.refresh([], 0).close, false)
+  assert.equal(w.opened, true)
+  assert.equal(w.visible, true)
+  assert.deepEqual(w.state.items, [])
+})
+
+test("a list read without a needs_you count is not a status", () => {
+  const w = widget()
+  w.count(1)
+  w.apply(status.listDone(w.state, 0, JSON.stringify({ needs_you_items: [question] }), ""))
+  assert.equal(w.visible, false)
+  assert.deepEqual(w.logged, ["dvb status failed: unexpected output"])
 })
 
 for (const code of [1, 127, 0]) {

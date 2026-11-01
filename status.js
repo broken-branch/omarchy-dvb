@@ -119,11 +119,14 @@ function kindLabel(item) {
   return { text: item.kind.toUpperCase(), urgent: false }
 }
 
-// The cockpit page for an item, or "" when there is none.
+// The cockpit page for an item, or "" when there is none. A parked plan opens
+// its project's page.
 function route(item) {
   if (!item || !ROUTE_ID.test(item.id)) return ""
   if (item.kind === "question") return "/decision/" + item.id
   if (item.kind === "task") return "/task/" + item.id
+  if (item.kind === "project") return "/project/" + item.id
+  if (item.kind === "plan" && ROUTE_ID.test(item.project)) return "/project/" + item.project
   return ""
 }
 
@@ -218,21 +221,31 @@ function located(state, exitCode, output) {
   return { state: update(state, { notInstalled: false }), log: [], close: state.notInstalled, path: path }
 }
 
+// A count of 0 is the whole status, so it is a good read: no rows, and an
+// open panel closes unless an update offer keeps the widget visible.
+function nothingWaits(state) {
+  var next = update(state, { needsYou: 0, items: [], listRead: true, lastLogged: "" })
+  return { state: next, log: [], close: !visible(next) }
+}
+
 // `dvb status --bar` finished. `readList` asks for the list when something
 // waits; `close` closes an open panel when nothing does and no update is
-// offered. A count of 0 is the whole status, so it is a good read.
+// offered.
 function barDone(state, exitCode, out, err) {
   var n = exitCode === 0 ? parseBar(out) : null
   if (n === null) return update(statusFailed(state, exitCode, err), { readList: false })
-  var next = n === 0 ? update(state, { needsYou: 0, items: [], listRead: true, lastLogged: "" }) : update(state, { needsYou: n })
-  return { state: next, log: [], close: n === 0 && !visible(next), readList: n > 0 }
+  if (n === 0) return update(nothingWaits(state), { readList: false })
+  return { state: update(state, { needsYou: n }), log: [], close: false, readList: true }
 }
 
-// `dvb status --json` finished.
+// `dvb status --json` finished. Its needs_you is the count, as the list also
+// holds parked plans and paused projects.
 function listDone(state, exitCode, out, err) {
   var list = exitCode === 0 ? parseList(out) : null
-  if (list === null) return statusFailed(state, exitCode, err)
-  return { state: update(state, { items: list, listRead: true, lastLogged: "" }), log: [], close: false }
+  var n = list === null ? null : parseBar(out)
+  if (n === null) return statusFailed(state, exitCode, err)
+  if (n === 0) return nothingWaits(state)
+  return { state: update(state, { needsYou: n, items: list, listRead: true, lastLogged: "" }), log: [], close: false }
 }
 
 // `dvb update --check` finished. A failed or unreadable check offers no
