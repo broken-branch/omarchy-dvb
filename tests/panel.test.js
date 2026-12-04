@@ -161,3 +161,75 @@ test("rediscovery during an obsolete update check queues a check for the new bin
   assert.equal(w.updateTo, "")
   assert.equal(w.updateLogged, "")
 })
+
+// Run the statement Panel.qml declares for a trigger, so these tests follow
+// its real calls rather than a copy of them.
+function trigger(w, pattern) {
+  const match = source.match(pattern)
+  assert.ok(match, `missing trigger ${pattern}`)
+  vm.runInContext(match[1], w)
+}
+const manualRefreshes = {
+  "the IPC refresh": /function refresh\(\): string \{ (root\.\w+\(\)); return "ok" \}/,
+  "a middle click": /buttonCode === Qt\.MiddleButton\) (root\.\w+\(\))/,
+  "r in the panel": /if \(t === "r" \|\| t === "R"\) (root\.\w+\(\))/
+}
+const statusTimer = /Timer \{\n    interval: root\.refreshIntervalSec[^\n]*\n[\s\S]*?onTriggered: (root\.\w+\(\))/
+const panelOpened = /^  onOpenedChanged: if \(opened\) \{\n([\s\S]*?)\n  \}/m
+const current = "dvb 0.1.79 is the newest release"
+
+for (const [name, pattern] of Object.entries(manualRefreshes)) {
+  test(`${name} reloads the status and checks for an update`, () => {
+    const w = panel()
+    trigger(w, pattern)
+    assert.deepEqual(w.barRead.argv, ["/test/dvb", "status", "--bar"])
+    assert.deepEqual(w.updateCheck.argv, ["/test/dvb", "update", "--check"])
+  })
+}
+
+test("opening the panel checks for an update", () => {
+  const w = panel()
+  Object.assign(w, { cursor: {}, panelFlick: null, keyCatcher: { forceActiveFocus() {} } })
+  w.Qt.callLater = (f) => f()
+  w.opened = true
+  trigger(w, panelOpened)
+  assert.equal(w.cursor, null)
+  assert.deepEqual(w.updateCheck.argv, ["/test/dvb", "update", "--check"])
+  assert.equal(w.updateCheck.starts, 1)
+})
+
+test("the status timer reloads the status only", () => {
+  const w = panel()
+  trigger(w, statusTimer)
+  assert.deepEqual(w.barRead.argv, ["/test/dvb", "status", "--bar"])
+  assert.equal(w.updateCheck.starts, 0)
+})
+
+test("a manual refresh during an update check queues one check after it", () => {
+  const w = panel()
+  w.checkUpdate()
+  trigger(w, manualRefreshes["a middle click"])
+  assert.equal(w.updateCheck.starts, 1, "checks must not overlap")
+  assert.equal(w.updateAgain, true)
+  w.updateCheck.complete(0, available)
+  assert.equal(w.updateCheck.starts, 2)
+  assert.equal(w.updateAgain, false)
+  w.updateCheck.complete(0, current)
+  assert.equal(w.updateTo, "")
+  assert.equal(w.updateCheck.pending, false)
+})
+
+test("a manual refresh after a terminal update removes the update row", () => {
+  const w = panel()
+  w.checkUpdate()
+  w.updateCheck.complete(0, available)
+  assert.equal(w.updateTo, "0.1.79")
+  assert.equal(status.cursorAt([], 0, w.updateTo !== "").update, true)
+  // `dvb update` ran in a terminal; the widget learns of it only by checking.
+  trigger(w, manualRefreshes["r in the panel"])
+  w.barRead.complete(0, '{"needs_you":0}')
+  w.updateCheck.complete(0, current)
+  assert.equal(w.updateTo, "")
+  assert.equal(status.visible(w.state()), false)
+  assert.deepEqual(status.cursorAt([], 0, w.updateTo !== ""), { cockpit: true })
+})

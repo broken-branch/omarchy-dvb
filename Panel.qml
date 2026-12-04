@@ -81,6 +81,13 @@ Panel {
     else if (barRead.run(dvbPath, ["status", "--bar"])) barRead.sequence = ++requestSequence
   }
 
+  // A manual refresh, and opening the panel, also check for an update, so an
+  // update made outside the widget clears its offer.
+  function refreshAndCheck() {
+    refreshNow()
+    checkUpdate()
+  }
+
   function readList() {
     if (dvbPath === "") return
     if (!barRead.pending && listCommand.run(dvbPath, ["status", "--json"])) listCommand.sequence = ++requestSequence
@@ -156,6 +163,7 @@ Panel {
   onOpenedChanged: if (opened) {
     cursor = null
     if (panelFlick) panelFlick.contentY = 0
+    refreshAndCheck()
     readList()
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
@@ -169,7 +177,7 @@ Panel {
   }
 
   // `dvb update --check` once dvb is found, then every UPDATE_CHECK_HOURS;
-  // the status refresh never runs it.
+  // a manual refresh and opening the panel run it too, the status Timer never.
   Timer {
     interval: Status.UPDATE_CHECK_HOURS * 3600 * 1000
     running: root.dvbPath !== ""
@@ -243,7 +251,7 @@ Panel {
     function show(): void { root.open() }
     function hide(): void { root.close() }
     function toggle(): void { root.toggle() }
-    function refresh(): string { root.refreshNow(); return "ok" }
+    function refresh(): string { root.refreshAndCheck(); return "ok" }
   }
 
   BarIconButton {
@@ -254,7 +262,7 @@ Panel {
       : "dvb: " + root.needsYou + " need you" + (root.updateOffered ? "; dvb " + root.updateTo + " is available" : "")
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.RightButton && !root.notInstalled) Commons.Util.execArgv(["dvb", "app"])
-      else if (buttonCode === Qt.MiddleButton) root.refreshNow()
+      else if (buttonCode === Qt.MiddleButton) root.refreshAndCheck()
       else root.toggle()
     }
 
@@ -319,7 +327,7 @@ Panel {
       onActivateRequested: root.activateCursor()
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
-      onTextKey: function(t) { if (t === "r" || t === "R") root.refreshNow() }
+      onTextKey: function(t) { if (t === "r" || t === "R") root.refreshAndCheck() }
 
       Flickable {
         id: panelFlick
