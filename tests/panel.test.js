@@ -196,6 +196,9 @@ test("opening the panel checks for an update", () => {
   assert.equal(w.cursor, null)
   assert.deepEqual(w.updateCheck.argv, ["/test/dvb", "update", "--check"])
   assert.equal(w.updateCheck.starts, 1)
+  assert.equal(w.barRead.starts, 0, "the list carries the count")
+  assert.deepEqual(w.listCommand.argv, ["/test/dvb", "status", "--json"])
+  assert.equal(w.listCommand.starts, 1)
 })
 
 test("the status timer reloads the status only", () => {

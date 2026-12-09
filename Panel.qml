@@ -81,8 +81,8 @@ Panel {
     else if (barRead.run(dvbPath, ["status", "--bar"])) barRead.sequence = ++requestSequence
   }
 
-  // A manual refresh, and opening the panel, also check for an update, so an
-  // update made outside the widget clears its offer.
+  // A manual refresh also checks for an update, so an update made outside the
+  // widget clears its offer; opening the panel reads the list and checks too.
   function refreshAndCheck() {
     refreshNow()
     checkUpdate()
@@ -163,7 +163,7 @@ Panel {
   onOpenedChanged: if (opened) {
     cursor = null
     if (panelFlick) panelFlick.contentY = 0
-    refreshAndCheck()
+    checkUpdate()
     readList()
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
